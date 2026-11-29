@@ -11,3 +11,8 @@ reports/*.sarif
 reports/*.json
 reports/*.spdx.json
 .pytest_cache/
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
