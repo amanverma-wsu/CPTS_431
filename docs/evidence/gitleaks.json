@@ -1,0 +1,42 @@
+[
+ {
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 21,
+  "EndLine": 21,
+  "StartColumn": 2,
+  "EndColumn": 62,
+  "Match": "FLEET_API_SECRET = \"hT8kQ2pX7vLmR4nZ9wF1cB6yD0sA3eG5uJ8iK2oM\"",
+  "Secret": "hT8kQ2pX7vLmR4nZ9wF1cB6yD0sA3eG5uJ8iK2oM",
+  "File": "src/robosentinel/config.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 5.221928,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "RuleID": "generic-api-key",
+  "Fingerprint": "src/robosentinel/config.py:generic-api-key:21"
+ },
+ {
+  "Description": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms.",
+  "StartLine": 20,
+  "EndLine": 20,
+  "StartColumn": 19,
+  "EndColumn": 39,
+  "Match": "AKIA7Q2XF9ZB3K1MVTPR\"",
+  "Secret": "AKIA7Q2XF9ZB3K1MVTPR",
+  "File": "src/robosentinel/config.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 4.121928,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "RuleID": "aws-access-token",
+  "Fingerprint": "src/robosentinel/config.py:aws-access-token:20"
+ }
+]

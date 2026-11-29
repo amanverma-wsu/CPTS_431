@@ -1,0 +1,58 @@
+{
+  "findings": [
+    {
+      "source": "bandit",
+      "id": "B105",
+      "title": "Possible hardcoded password: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'",
+      "severity": "LOW"
+    },
+    {
+      "source": "bandit",
+      "id": "B404",
+      "title": "Consider possible security implications associated with the subprocess module.",
+      "severity": "LOW"
+    },
+    {
+      "source": "bandit",
+      "id": "B602",
+      "title": "subprocess call with shell=True identified, security issue.",
+      "severity": "HIGH"
+    },
+    {
+      "source": "bandit",
+      "id": "B607",
+      "title": "Starting a process with a partial executable path",
+      "severity": "LOW"
+    },
+    {
+      "source": "bandit",
+      "id": "B603",
+      "title": "subprocess call - check for execution of untrusted input.",
+      "severity": "LOW"
+    },
+    {
+      "source": "bandit",
+      "id": "B403",
+      "title": "Consider possible security implications associated with pickle module.",
+      "severity": "LOW"
+    },
+    {
+      "source": "bandit",
+      "id": "B301",
+      "title": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue.",
+      "severity": "MEDIUM"
+    },
+    {
+      "source": "bandit",
+      "id": "B506",
+      "title": "Use of unsafe yaml load. Allows instantiation of arbitrary objects. Consider yaml.safe_load().",
+      "severity": "MEDIUM"
+    },
+    {
+      "source": "bandit",
+      "id": "B324",
+      "title": "Use of weak MD5 hash for security. Consider usedforsecurity=False",
+      "severity": "HIGH"
+    }
+  ]
+}

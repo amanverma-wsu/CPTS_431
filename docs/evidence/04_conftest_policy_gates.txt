@@ -1,0 +1,19 @@
+# Conftest policy-as-code gates
+
+## Gate 1: Dockerfile hygiene
+[31mFAIL[0m - Dockerfile - main - disallowed or end-of-life base image: "python:3.9-slim-buster"
+[31mFAIL[0m - Dockerfile - main - image must declare a non-root USER before CMD/ENTRYPOINT
+
+[31m2 tests, 0 passed, 0 warnings, 2 failures, 0 exceptions[0m
+
+## Gate 2: aggregated severity budget
+aggregated 9 findings -> reports/findings.json
+  HIGH: 2
+  LOW: 5
+  MEDIUM: 2
+
+[33mWARN[0m - reports/findings.json - main - 9 total security findings aggregated
+[31mFAIL[0m - reports/findings.json - main - HIGH finding blocks release: [bandit] B324 (Use of weak MD5 hash for security. Consider usedforsecurity=False)
+[31mFAIL[0m - reports/findings.json - main - HIGH finding blocks release: [bandit] B602 (subprocess call with shell=True identified, security issue.)
+
+[31m3 tests, 0 passed, 1 warning, 2 failures, 0 exceptions[0m

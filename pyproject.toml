@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robosentinel"
+version = "0.3.0"
+description = "Telemetry anomaly detection for robotic and UAV platforms"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Aman Verma" }]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.bandit]
+# Scan application source only; test fixtures intentionally exercise edge cases.
+exclude_dirs = ["tests", ".venv"]

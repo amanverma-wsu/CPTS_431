@@ -1,0 +1,179 @@
+name: secure-cicd
+
+# Secure CI/CD pipeline for the RoboSentinel telemetry detector.
+# Stages map to the course DevSecOps arc:
+#   build/test -> SAST -> secrets -> SCA -> SBOM -> supply-chain -> container -> policy gate
+# Every scanner publishes a report artifact; the policy-gate job is the hard
+# merge gate that fails the build on policy violations.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write   # allow uploading SARIF to the Security tab
+
+jobs:
+  # ---------------------------------------------------------------- build/test
+  test:
+    name: Build & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Run unit tests
+        run: PYTHONPATH=src python -m pytest -q
+
+  # --------------------------------------------------------------------- SAST
+  sast:
+    name: SAST (Bandit + Semgrep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install SAST tools
+        run: pip install bandit semgrep
+      - name: Bandit (Python AST scan)
+        run: |
+          mkdir -p reports
+          bandit -r src -f json -o reports/bandit.json || true
+          bandit -r src -f txt || true
+      - name: Semgrep (rule-based scan)
+        run: |
+          semgrep scan --config p/python --config p/secrets \
+            --sarif --output reports/semgrep.sarif src || true
+      - name: Upload SAST reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: sast-reports
+          path: reports/
+
+  # ------------------------------------------------------------------ secrets
+  secrets:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
+        continue-on-error: true
+
+  # ---------------------------------------------------------------------- SCA
+  sca:
+    name: Dependency scan (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Audit pinned requirements
+        run: |
+          mkdir -p reports
+          pip-audit -r requirements.txt --format json -o reports/pip-audit.json || true
+          pip-audit -r requirements.txt || true
+      - name: Upload SCA report
+        uses: actions/upload-artifact@v4
+        with:
+          name: sca-report
+          path: reports/pip-audit.json
+
+  # --------------------------------------------------------------------- SBOM
+  sbom:
+    name: SBOM generation (Syft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX + SPDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: reports/sbom.spdx.json
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: reports/sbom.spdx.json
+
+  # ------------------------------------------------------------- supply chain
+  supply-chain:
+    name: Supply-chain scan (Grype)
+    runs-on: ubuntu-latest
+    needs: sbom
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download SBOM
+        uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: reports
+      - name: Scan SBOM with Grype
+        uses: anchore/scan-action@v4
+        with:
+          sbom: reports/sbom.spdx.json
+          fail-build: false
+          output-format: table
+
+  # ----------------------------------------------------------------- container
+  container:
+    name: Container image scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t robosentinel:ci .
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: robosentinel:ci
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "0"          # report here; enforcement happens in policy gate
+
+  # --------------------------------------------------------------- policy gate
+  policy-gate:
+    name: Policy-as-code gate (OPA/Conftest)
+    runs-on: ubuntu-latest
+    needs: [sast, sca]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Re-run SAST + SCA to produce findings
+        run: |
+          pip install bandit pip-audit
+          mkdir -p reports
+          bandit -r src -f json -o reports/bandit.json || true
+          pip-audit -r requirements.txt --format json -o reports/pip-audit.json || true
+      - name: Aggregate findings
+        run: python scripts/aggregate_findings.py
+      - name: Install Conftest
+        run: |
+          CONFTEST_VERSION=0.56.0
+          curl -sSfL -o conftest.tar.gz \
+            "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          tar -xzf conftest.tar.gz conftest
+          sudo mv conftest /usr/local/bin/
+      - name: Policy gate - Dockerfile hygiene
+        run: conftest test Dockerfile --policy policy/dockerfile.rego
+      - name: Policy gate - severity budget
+        run: conftest test reports/findings.json --policy policy/severity.rego

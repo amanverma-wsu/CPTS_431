@@ -1,0 +1,7 @@
+# Developer / CI tooling. Installed separately from the pinned production
+# requirements so the test suite runs on a supported interpreter.
+pytest>=8.0
+numpy>=1.26
+scikit-learn>=1.4
+PyYAML>=6.0
+requests>=2.32
