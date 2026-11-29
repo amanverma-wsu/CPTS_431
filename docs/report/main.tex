@@ -37,23 +37,23 @@ aman.verma@wsu.edu}}
 Cyber-physical systems (CPS) such as autonomous robots and unmanned aerial
 vehicles increasingly embed machine-learning (ML) components, yet the software
 that ships to these platforms is often built with little automated security
-enforcement. This project designs, implements, and evaluates a \emph{secure
-continuous-integration / continuous-delivery (CI/CD) pipeline} for a
+enforcement. This project designs, implements, and evaluates a secure
+continuous-integration / continuous-delivery (CI/CD) pipeline for a
 representative CPS/ML workload: RoboSentinel, an isolation-forest anomaly
 detector for robot and UAV telemetry. The pipeline integrates eight security
-controls---unit testing, static application security testing (SAST), secret
-scanning, software-composition analysis (SCA), software bill-of-materials (SBOM)
-generation, supply-chain vulnerability scanning, container image scanning, and a
-policy-as-code merge gate---into a single GitHub Actions workflow. To exercise
-the controls, the application embeds eight classes of realistic, intentionally
-planted weaknesses drawn from common CPS/ML mistakes, including insecure model
-deserialization and unsafe configuration parsing. The implemented pipeline
-detects every planted weakness and, through an Open Policy Agent (OPA)/Conftest
-gate, \emph{blocks the build} whenever a high-severity finding or a container
-hygiene violation is present; after remediation the same pipeline passes. We
-report the concrete findings produced by each stage, discuss the engineering
-trade-offs of shift-left enforcement, and outline limitations and future
-directions such as artifact signing and runtime attestation.
+controls into a single GitHub Actions workflow: unit testing, static application
+security testing (SAST), secret scanning, software-composition analysis (SCA),
+software bill-of-materials (SBOM) generation, supply-chain vulnerability
+scanning, container image scanning, and a policy-as-code merge gate. To exercise
+the controls, the application embeds eight classes of realistic vulnerabilities
+drawn from common CPS/ML mistakes, including insecure model deserialization and
+unsafe configuration parsing. The implemented pipeline detects every planted
+weakness. Through an Open Policy Agent (OPA)/Conftest gate it fails the build
+whenever a high-severity finding or a container hygiene violation is present, and
+the same pipeline passes after the code is fixed. We report the findings produced
+by each stage, discuss the trade-offs of enforcing security early in the
+pipeline, and describe limitations and next steps such as artifact signing and
+runtime attestation.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -63,106 +63,101 @@ policy-as-code, cyber-physical systems, machine learning security.
 
 \section{Introduction}
 Modern software reaches production through automated CI/CD pipelines that build,
-test, and deploy on every code change. The same automation that accelerates
-delivery can also become the fastest path for an insecure change to reach a
-fielded system. This tension is acute for cyber-physical systems (CPS): a
-vulnerable build pushed to an autonomous robot or a UAV has safety consequences,
-not merely data-confidentiality ones. The problem is compounded when the
-workload embeds machine-learning (ML) components, which add their own attack
-surface---most notably serialized model artifacts and loosely-parsed
-configuration files.
+test, and deploy on every code change. The same automation that speeds delivery
+can also become the fastest path for an insecure change to reach a fielded
+system. This matters more for cyber-physical systems (CPS): a vulnerable build
+pushed to an autonomous robot or a UAV has safety consequences in addition to
+the usual confidentiality ones. The problem grows when the workload embeds
+machine-learning (ML) components, which add their own attack surface, most
+visibly through serialized model artifacts and loosely-parsed configuration
+files.
 
-\emph{DevSecOps} responds to this by ``shifting security left'': integrating
-automated security controls directly into the delivery pipeline so that defects
-are caught at commit time rather than in production or in a late, manual audit.
-Rather than a one-off scan, security becomes a continuous, enforced property of
-every build.
+DevSecOps responds by moving security earlier in the pipeline, so that automated
+security checks run at commit time rather than in production or in a late manual
+audit. Security becomes a continuous, enforced property of every build instead of
+a one-time review.
 
 This project builds and evaluates such a pipeline end to end. The contributions
 are:
 \begin{itemize}
-  \item A representative CPS/ML application, \emph{RoboSentinel}, an
-  isolation-forest telemetry anomaly detector, instrumented with eight classes
-  of realistic, intentionally planted security weaknesses
-  (Section~\ref{sec:threat}).
+  \item A representative CPS/ML application, RoboSentinel, an isolation-forest
+  telemetry anomaly detector, instrumented with eight classes of realistic
+  planted security weaknesses (Section~\ref{sec:threat}).
   \item A secure CI/CD pipeline implemented in GitHub Actions that chains eight
-  security controls and enforces a \emph{policy-as-code} merge gate
+  security controls and enforces a policy-as-code merge gate
   (Section~\ref{sec:design}).
   \item An evaluation showing that the pipeline detects all planted weaknesses,
-  blocks the build on high-severity findings and container-hygiene violations,
-  and passes after remediation (Section~\ref{sec:eval}).
+  fails the build on high-severity findings and container-hygiene violations, and
+  passes after the code is fixed (Section~\ref{sec:eval}).
 \end{itemize}
 
-The work aligns with the DevSecOps arc of the course---DevOps/DevSecOps
+The work follows the DevSecOps part of the course: DevOps and DevSecOps
 foundations, the secure software development lifecycle (SDLC), CI/CD security
-automation, and software supply-chain security---and connects them to the
-CPS/robotics and anomaly-detection topics through the chosen workload.
+automation, and software supply-chain security. It connects them to the CPS,
+robotics, and anomaly-detection topics through the chosen workload.
 
 \section{Background and Related Work}
 \subsection{DevOps, DevSecOps, and the Secure SDLC}
-DevOps unifies development and operations around automation and rapid feedback
-\cite{kim2016}. DevSecOps extends this by embedding security as a shared,
+DevOps unifies development and operations around automation and rapid
+feedback~\cite{kim2016}. DevSecOps extends this by making security a shared,
 automated responsibility across the pipeline rather than a gate owned by a
-separate team. The U.S. National Institute of Standards and Technology codifies
+separate team. The U.S. National Institute of Standards and Technology describes
 these practices in the Secure Software Development Framework (SSDF,
 SP~800-218)~\cite{nist218}, which calls for automated checks throughout the SDLC.
 
 \subsection{Shift-left static analysis and secret detection}
-Static application security testing (SAST) analyzes source code without
-executing it. \tool{Bandit} inspects Python abstract syntax trees for insecure
-API usage, while \tool{Semgrep} applies declarative pattern rules~\cite{semgrep}.
-Secret scanners such as \tool{Gitleaks} detect credentials committed to a
-repository~\cite{gitleaks}. These tools embody the ``shift-left'' principle:
-cheap, fast feedback at commit time.
+Static application security testing (SAST) analyzes source code without running
+it. \tool{Bandit} inspects Python abstract syntax trees for insecure API use, and
+\tool{Semgrep} applies declarative pattern rules~\cite{semgrep}. Secret scanners
+such as \tool{Gitleaks} detect credentials committed to a
+repository~\cite{gitleaks}. These tools give cheap, fast feedback at commit time.
 
 \subsection{Software composition and supply-chain security}
-Most modern applications are mostly third-party code, so \emph{software
-composition analysis} (SCA) and supply-chain controls are central. High-profile
-incidents---the SolarWinds build compromise and the 2024 \texttt{xz-utils}
-backdoor (CVE-2024-3094)---showed that attackers target the pipeline and the
-dependency graph, not only the application~\cite{xz}. In response, a
-\emph{software bill of materials} (SBOM) inventories every component in a build;
-standardized formats include SPDX and CycloneDX, and U.S. Executive Order 14028
-and NIST SP~800-161 push SBOMs and supply-chain risk management into
-practice~\cite{nist161}. Tools such as \tool{Syft} generate SBOMs and
-\tool{Grype}, \tool{Trivy}, and \tool{pip-audit} match components against
-vulnerability databases~\cite{osv}.
+Most modern applications are largely third-party code, so software composition
+analysis (SCA) and supply-chain controls matter. Two incidents make the point:
+the SolarWinds build compromise and the 2024 \texttt{xz-utils} backdoor
+(CVE-2024-3094) both showed that attackers target the pipeline and the dependency
+graph, not only the application~\cite{xz}. A software bill of materials (SBOM)
+inventories every component in a build; standard formats include SPDX and
+CycloneDX. U.S. Executive Order 14028 and NIST SP~800-161 push SBOMs and
+supply-chain risk management into practice~\cite{nist161}. \tool{Syft} generates
+SBOMs, and \tool{Grype}, \tool{Trivy}, and \tool{pip-audit} match components
+against vulnerability databases~\cite{osv}.
 
 \subsection{Policy-as-code}
 Policy-as-code expresses security and compliance rules as versioned,
 machine-evaluable code. The Open Policy Agent (OPA) and its Rego language, with
-the \tool{Conftest} runner, allow a pipeline to make a deterministic
-pass/fail decision over structured inputs such as a Dockerfile or an aggregated
-findings report~\cite{opa}. This turns ``security review'' into an automated,
-auditable gate.
+the \tool{Conftest} runner, let a pipeline make a deterministic pass or fail
+decision over structured inputs such as a Dockerfile or an aggregated findings
+report~\cite{opa}. This turns a manual security review into an automated,
+auditable check.
 
 \subsection{Security of CPS and ML components}
 Robotic middleware such as ROS historically shipped without authentication, and
-robotics-specific security analyses have catalogued large attack
-surfaces~\cite{mayoral2022}. ML workloads add a distinctive risk: trained models
-are commonly distributed as Python \texttt{pickle} artifacts, and
-deserializing an untrusted artifact executes arbitrary code. Our workload is
-built around an isolation forest~\cite{liu2008}, an unsupervised detector
-well suited to high-rate telemetry with few labelled faults, and it reproduces
-these CPS/ML-specific weaknesses so the pipeline can be evaluated against them.
+robotics security reviews have catalogued large attack surfaces~\cite{mayoral2022}.
+ML workloads add a specific risk: trained models are often distributed as Python
+\texttt{pickle} artifacts, and deserializing an untrusted artifact runs arbitrary
+code. The workload here is built around an isolation forest~\cite{liu2008}, an
+unsupervised detector suited to high-rate telemetry with few labelled faults, and
+it reproduces these CPS/ML weaknesses so the pipeline can be tested against them.
 
 \section{System and Threat Model}
 \label{sec:threat}
 \subsection{RoboSentinel workload}
-RoboSentinel ingests streaming telemetry from a robotic/UAV platform---motor
-current, battery voltage, IMU acceleration, rotor RPM, and CPU temperature---and
+RoboSentinel reads streaming telemetry from a robotic or UAV platform (motor
+current, battery voltage, IMU acceleration, rotor RPM, and CPU temperature) and
 flags anomalous operating states. A model is trained on nominal flight data and
 applied online; a critical anomaly can trigger a safe-stop command to a
 motor-bridge actuator node. The codebase is small but structured like a real
-service: typed telemetry ingestion, a model wrapper, a detection engine, an
+service, with typed telemetry ingestion, a model wrapper, a detection engine, an
 actuator controller, and a command-line entry point.
 
 \subsection{Threat model}
-We assume an attacker who can influence (i)~source code through a malicious or
-careless commit, (ii)~the dependency graph or the model/configuration artifacts
-the vehicle consumes, or (iii)~the container image shipped to the platform. The
-pipeline's job is to prevent such influence from reaching a release. To evaluate
-it, the application embeds eight classes of planted weakness, summarized in
+We assume an attacker who can influence one of three things: the source code
+through a malicious or careless commit, the dependency graph or the model and
+configuration artifacts the vehicle consumes, or the container image shipped to
+the platform. The pipeline's job is to keep such influence out of a release. To
+test it, the application embeds eight classes of planted weakness, summarized in
 Table~\ref{tab:vulns}, each mapped to a Common Weakness Enumeration (CWE)
 identifier and chosen to reflect mistakes that recur in CPS/ML software.
 
@@ -190,96 +185,93 @@ EOL base image; runs as root & 1104/250 & Conftest, Trivy \\
 \section{Pipeline Design}
 \label{sec:design}
 The pipeline is a single GitHub Actions workflow triggered on every push and
-pull request. It comprises eight stages (Fig.~\ref{fig:pipeline}); each scanner
-publishes a report artifact, and a final policy-as-code gate makes the
-release decision.
+pull request. It has eight stages (Fig.~\ref{fig:pipeline}). Each scanner writes a
+report artifact, and a final policy-as-code gate makes the release decision.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/pipeline.png}
-\caption{The secure CI/CD pipeline. Scanners run in parallel after build/test
-and publish reports; the OPA/Conftest gate aggregates findings and enforces the
-release decision.}
+\caption{The secure CI/CD pipeline. Scanners run after build and test and publish
+reports; the OPA/Conftest gate aggregates findings and makes the release
+decision.}
 \label{fig:pipeline}
 \end{figure}
 
 \begin{enumerate}
-  \item \textbf{Build \& test.} The unit suite (\tool{pytest}) establishes that
-  the detector separates nominal from faulty telemetry before any security
-  stage runs---security enforcement is meaningless on a broken build.
+  \item \textbf{Build and test.} The unit suite (\tool{pytest}) checks that the
+  detector separates nominal from faulty telemetry before any security stage
+  runs. Security enforcement means little on a broken build.
   \item \textbf{SAST.} \tool{Bandit} and \tool{Semgrep} scan the source for
-  insecure API usage and pattern-based weaknesses.
+  insecure API use and pattern-based weaknesses.
   \item \textbf{Secret scanning.} \tool{Gitleaks} scans the working tree and
   history for committed credentials.
   \item \textbf{SCA.} \tool{pip-audit} checks the pinned dependency set against
   the Python advisory and OSV databases.
-  \item \textbf{SBOM.} \tool{Syft} produces an SPDX bill of materials, archived
-  as a build artifact for provenance.
-  \item \textbf{Supply-chain scan.} \tool{Grype} consumes the SBOM and reports
-  component vulnerabilities, decoupling inventory from matching.
-  \item \textbf{Container scan.} The image is built and scanned with
-  \tool{Trivy} for OS-package and library vulnerabilities.
+  \item \textbf{SBOM.} \tool{Syft} produces an SPDX bill of materials, stored as
+  a build artifact for provenance.
+  \item \textbf{Supply-chain scan.} \tool{Grype} reads the SBOM and reports
+  component vulnerabilities, which separates inventory from matching.
+  \item \textbf{Container scan.} The image is built and scanned with \tool{Trivy}
+  for OS-package and library vulnerabilities.
   \item \textbf{Policy-as-code gate.} \tool{Conftest} evaluates two Rego
-  policies: a Dockerfile-hygiene policy (no end-of-life or floating base images;
-  a non-root \texttt{USER} is required) and a severity-budget policy over the
-  aggregated findings (zero tolerance for \textsc{high}/\textsc{critical}).
+  policies: a Dockerfile-hygiene policy (no end-of-life or floating base images,
+  and a non-root \texttt{USER} is required) and a severity-budget policy over the
+  aggregated findings (no \textsc{high} or \textsc{critical} allowed).
 \end{enumerate}
 
 \subsection{Enforcement model}
-A design choice is \emph{where} to fail the build. Individual scanners run in
+One design choice is where to fail the build. Each scanner runs in
 report-and-continue mode so that a single early failure does not hide later
-findings; the aggregated policy gate is the single, auditable point of
-enforcement. A small dependency-free script normalizes heterogeneous scanner
-output (Bandit and pip-audit JSON) into a common findings document that the Rego
-severity policy evaluates. This mirrors real DevSecOps practice, where a central
-policy expresses organizational risk appetite independently of any one tool.
+findings. The aggregated policy gate is the single, auditable point of
+enforcement. A small dependency-free script turns heterogeneous scanner output
+(Bandit and pip-audit JSON) into one findings document that the Rego severity
+policy reads. This matches common DevSecOps practice, where a central policy
+states the organization's risk appetite independently of any one tool.
 
 \section{Evaluation and Results}
 \label{sec:eval}
 \subsection{Detector functionality}
-The detector is trained on 800--1000 nominal samples and evaluated on held-out
-nominal and compound-fault streams. Fig.~\ref{fig:scores} shows the separation
-in anomaly scores; the unit tests assert a nominal false-positive rate below
-15\% and a fault detection rate above 80\%, which the implementation meets. This
-confirms the workload is a functioning detector, not a stub.
+The detector is trained on 800 to 1000 nominal samples and evaluated on held-out
+nominal and compound-fault streams. Fig.~\ref{fig:scores} shows the separation in
+anomaly scores. The unit tests require a nominal false-positive rate below
+15 percent and a fault detection rate above 80 percent, which the implementation
+meets. This confirms that the workload is a working detector, not a stub.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/scores.png}
 \caption{Isolation-forest decision scores for nominal versus faulty telemetry.
-Lower (more negative) scores indicate anomalies; the two populations are well
-separated.}
+Lower (more negative) scores indicate anomalies; the two populations separate
+clearly.}
 \label{fig:scores}
 \end{figure}
 
 \subsection{Static-analysis and secret findings}
-Running the pipeline against the intentionally-vulnerable code reproduces every
-planted weakness. The SAST stage alone reports nine findings
-(Fig.~\ref{fig:findings}): two \textsc{high} (command injection via
-\texttt{shell=True}; MD5 used for integrity), two \textsc{medium} (insecure
-pickle load; unsafe \texttt{yaml.load}), and five \textsc{low}. The secret
-scanner flags both committed credentials---an AWS-style access token
-(\texttt{aws-access-token}) and a generic API secret
-(\texttt{generic-api-key}). An instructive early false negative illustrates a
-real tooling pitfall: the first iteration used the canonical AWS
-\emph{documentation} example key, which \tool{Gitleaks} allowlists by design, so
-the scanner reported nothing. Replacing it with a realistic (still non-functional)
-credential produced the expected detections---a reminder that security tooling
-must be validated against known-positive inputs before it is trusted as a gate.
+Running the pipeline against the vulnerable code reproduces every planted
+weakness. The SAST stage alone reports nine findings (Fig.~\ref{fig:findings}):
+two \textsc{high} (command injection via \texttt{shell=True}; MD5 used for
+integrity), two \textsc{medium} (insecure pickle load; unsafe \texttt{yaml.load}),
+and five \textsc{low}. The secret scanner flags both committed credentials, an
+AWS-style access token (\texttt{aws-access-token}) and a generic API secret
+(\texttt{generic-api-key}). An early false negative shows a real tooling pitfall:
+the first version used the canonical AWS documentation example key, which
+\tool{Gitleaks} allowlists by design, so the scanner reported nothing. Replacing
+it with a realistic but non-functional credential produced the expected
+detections. The lesson is that a security tool must be checked against
+known-positive inputs before it is trusted as a gate.
 
 \subsection{Dependency and supply-chain findings}
-The SBOM stage inventories the declared production dependencies, and the SCA
-stage (\tool{pip-audit}) matches both the direct pins and their transitive
-closure against the advisory databases. The result is more than the three
-packages that were deliberately downgraded: the outdated direct pins
-\emph{pull in} transitively-vulnerable packages that never appear in
-\texttt{requirements.txt}. Table~\ref{tab:cves} lists representative findings;
-\texttt{Pillow~8.1.0} alone accounts for dozens of advisories, and
-\texttt{requests~2.19.1} drags in vulnerable \texttt{urllib3~1.23} and
-\texttt{idna~2.7}. This is precisely the supply-chain lesson: auditing only the
-names a developer wrote down is insufficient, because most risk lives deeper in
-the graph. The container stage independently reports the end-of-life Debian
-``buster'' base image underlying the application image.
+The SBOM stage inventories the declared production dependencies, and the SCA stage
+(\tool{pip-audit}) matches both the direct pins and their transitive closure
+against the advisory databases. The result is larger than the three packages that
+were downgraded on purpose: the outdated direct pins pull in
+transitively-vulnerable packages that never appear in \texttt{requirements.txt}.
+Table~\ref{tab:cves} lists representative findings. \texttt{Pillow~8.1.0} alone
+accounts for dozens of advisories, and \texttt{requests~2.19.1} pulls in
+vulnerable \texttt{urllib3~1.23} and \texttt{idna~2.7}. This is the supply-chain
+point: auditing only the names a developer wrote down is not enough, because most
+risk sits deeper in the graph. The container stage separately reports the
+end-of-life Debian ``buster'' base image under the application image.
 
 \begin{table}[t]
 \caption{Representative dependency advisories (pip-audit, from CI)}
@@ -293,31 +285,35 @@ the graph. The container stage independently reports the end-of-life Debian
 PyYAML & 5.3.1 & arbitrary code execution via full load \\
 requests & 2.19.1 & superseded by 2.32.x security releases \\
 Pillow & 8.1.0 & dozens of image-parsing advisories \\
-urllib3 & 1.23 & \emph{transitive} via requests \\
-idna & 2.7 & \emph{transitive} via requests \\
+urllib3 & 1.23 & transitive via requests \\
+idna & 2.7 & transitive via requests \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-A practical constraint surfaced here as well. The same SCA scan fails on a
-developer machine running Python~3.13, because the outdated packages cannot be
-built on a current interpreter, yet it succeeds on the hosted CI runner
-(Python~3.11). Rather than a nuisance, this reinforces a design principle:
-security stages that depend on specific toolchains or on network access to
-advisory databases belong in the controlled CI environment, not solely on
-individual laptops.
+A practical constraint appeared here too. The same SCA scan fails on a developer
+machine running Python~3.13, because the outdated packages cannot be built on a
+current interpreter, but it succeeds on the hosted CI runner (Python~3.11). This
+supports a design principle: security stages that depend on a specific toolchain
+or on network access to advisory databases belong in the controlled CI
+environment, not only on individual laptops.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figs/findings.png}
-\caption{SAST findings by severity produced by Bandit on the planted-vulnerability
-code. The two high-severity findings are sufficient to trip the policy gate.}
-\label{fig:findings}
-\end{figure}
+\subsection{Container-image findings}
+The container stage scans the built image rather than the source tree, so it sees
+the final artifact that would ship to a device. \tool{Trivy} reports two kinds of
+problem in the image. First, package vulnerabilities from the end-of-life base
+layer and the bundled Python libraries, including the same outdated
+\texttt{urllib3} that the SCA stage flagged in the dependency file. Second,
+secrets baked into image layers: the scanner flags the hardcoded cloud access key
+that was copied into the image as a \textsc{critical} finding. The same credential
+is therefore caught at three independent points: \tool{Gitleaks} and \tool{Bandit}
+on the source, and \tool{Trivy} in the built image. If a secret slips past one
+control, another still catches it before release. This layering is the practical
+reason to run several tools rather than rely on a single one.
 
 \subsection{The gate blocks the build}
-The policy-as-code gate converts findings into a release decision. The Dockerfile
-policy fails with two violations---a disallowed end-of-life base image and a
+The policy-as-code gate turns findings into a release decision. The Dockerfile
+policy fails with two violations, a disallowed end-of-life base image and a
 missing non-root \texttt{USER}:
 
 \begin{lstlisting}
@@ -327,8 +323,8 @@ FAIL - Dockerfile - image must declare a
   non-root USER before CMD/ENTRYPOINT
 \end{lstlisting}
 
-The severity policy, evaluating the aggregated findings bundle, fails on the two
-high-severity results and therefore blocks the merge:
+The severity policy, reading the aggregated findings bundle, fails on the two
+high-severity results and so blocks the merge:
 
 \begin{lstlisting}
 WARN - 9 total security findings aggregated
@@ -338,13 +334,13 @@ FAIL - HIGH finding blocks release:
   [bandit] B324 (weak MD5 hash)
 \end{lstlisting}
 
-\subsection{Remediation restores a green pipeline}
-Applying the remediations in Table~\ref{tab:fixes}---argument-vector subprocess
-calls, \texttt{yaml.safe\_load}, SHA-256, secrets moved to the environment,
-upgraded dependencies, and a pinned current base image with a non-root user---
-removes the high-severity findings and the Dockerfile violations, and the gate
-passes. The pipeline thus demonstrates the full shift-left loop: detect, block,
-fix, and verify, all without human intervention.
+\subsection{Remediation restores a passing pipeline}
+Applying the fixes in Table~\ref{tab:fixes} (argument-vector subprocess calls,
+\texttt{yaml.safe\_load}, SHA-256, secrets moved to the environment, upgraded
+dependencies, and a current base image with a non-root user) removes the
+high-severity findings and the Dockerfile violations, and the gate passes. The
+pipeline thus shows the full loop with no human step: detect, block, fix, and
+verify.
 
 \begin{table}[t]
 \caption{Representative remediations}
@@ -356,10 +352,10 @@ fix, and verify, all without human intervention.
 \textbf{Weakness} & \textbf{Remediation} \\
 \midrule
 Command injection & \texttt{subprocess.run([...], shell=False)} \\
-Insecure pickle & Signed artifact + safe format; verify before load \\
+Insecure pickle & Signed artifact and safe format; verify before load \\
 Unsafe YAML & \texttt{yaml.safe\_load} \\
 Weak hash & \texttt{hashlib.sha256} \\
-Hardcoded secrets & Environment / secrets manager; rotate; pre-commit hook \\
+Hardcoded secrets & Environment or secrets manager; rotate; pre-commit hook \\
 Outdated deps & Upgrade to supported, patched versions \\
 Container hygiene & Current slim base, non-root \texttt{USER}, drop build tools \\
 \bottomrule
@@ -367,40 +363,40 @@ Container hygiene & Current slim base, non-root \texttt{USER}, drop build tools 
 \end{table}
 
 \section{Discussion, Challenges, and Limitations}
-\textbf{Where to enforce.} Centralizing enforcement in one policy gate, rather
-than failing inside each scanner, keeps evidence complete and makes the risk
-policy explicit and auditable. The trade-off is one more moving part---an
-aggregation step---that must understand each tool's output format.
+\textbf{Where to enforce.} Putting enforcement in one policy gate, rather than
+failing inside each scanner, keeps the evidence complete and makes the risk
+policy explicit and auditable. The cost is one more moving part, an aggregation
+step that must understand each tool's output format.
 
-\textbf{False positives and developer trust.} Shift-left tooling is only adopted
-if its signal-to-noise ratio is tolerable. Bandit, for example, flags both the
-unsafe and the hardened \texttt{subprocess} call; a real deployment needs
-tuned baselines and inline suppressions so that developers are not trained to
-ignore the gate.
+\textbf{False positives and developer trust.} Shift-left tooling is adopted only
+when its signal-to-noise ratio is acceptable. Bandit, for example, flags both the
+unsafe and the hardened \texttt{subprocess} call. A real deployment needs tuned
+baselines and inline suppressions so that developers are not trained to ignore the
+gate.
 
 \textbf{Environment constraints.} Several scanners (\tool{Grype}, \tool{Trivy},
-\tool{Semgrep} rule packs) require network access to download vulnerability
-databases or rule bundles. Where that access is restricted, those stages must
-run on the hosted CI runners rather than locally---an operational reality worth
-designing for.
+and \tool{Semgrep} rule packs) need network access to download vulnerability
+databases or rule bundles. Where that access is restricted, those stages have to
+run on the hosted CI runners rather than locally, which is an operational fact
+worth designing for.
 
-\textbf{Limitations.} The telemetry is synthetic, the vulnerabilities are
-planted, and the surrounding fleet infrastructure is simulated; the project
-evaluates the \emph{DevSecOps workflow}, not detector accuracy or a production
-threat assessment. The pipeline also stops at detection and gating: it does not
-yet sign artifacts or produce signed provenance.
+\textbf{Limitations.} The telemetry is synthetic, the vulnerabilities are planted,
+and the surrounding fleet infrastructure is simulated. The project evaluates the
+DevSecOps workflow, not detector accuracy or a production threat assessment. The
+pipeline also stops at detection and gating: it does not yet sign artifacts or
+produce signed provenance.
 
 \subsection{Relation to course concepts}
-A design goal was for a single artifact to exercise the back half of the course
-rather than a single lecture. Table~\ref{tab:course} maps each control to the
-topic it draws on. The DevSecOps-foundations idea of ``security as code'' appears
-as the OPA policy gate; the secure-SDLC emphasis on early defect removal appears
-as SAST and secret scanning at commit time; CI/CD security automation is the
-pipeline itself; and software supply-chain security appears as the SBOM, SCA, and
-transitive-dependency findings. The workload ties these to the cyber-physical and
-anomaly-detection strands: the isolation-forest detector connects to the
-anomaly-detection material, and the pickle/YAML/actuator weaknesses are chosen
-from the CPS and robotics attack surface rather than from generic web code.
+One goal was for a single artifact to cover the second half of the course rather
+than a single lecture. Table~\ref{tab:course} maps each control to the topic it
+draws on. The DevSecOps-foundations idea of security as code appears as the OPA
+policy gate. The secure-SDLC focus on early defect removal appears as SAST and
+secret scanning at commit time. CI/CD security automation is the pipeline itself.
+Software supply-chain security appears as the SBOM, SCA, and transitive-dependency
+findings. The workload ties these to the cyber-physical and anomaly-detection
+topics: the isolation-forest detector connects to the anomaly-detection material,
+and the pickle, YAML, and actuator weaknesses come from the CPS and robotics
+attack surface rather than from generic web code.
 
 \begin{table}[t]
 \caption{Pipeline controls mapped to course topics}
@@ -422,17 +418,16 @@ Isolation-forest workload & Anomaly detection; CPS/robotics security \\
 \end{table}
 
 \section{Conclusion and Future Work}
-This project implemented and evaluated a secure CI/CD pipeline for a
-cyber-physical ML workload. Eight security controls were integrated into a single
-GitHub Actions workflow, and a policy-as-code gate converted their output into an
-enforced release decision. Against a workload seeded with eight classes of
-realistic weaknesses, the pipeline detected every planted defect, blocked the
-build on high-severity findings and container-hygiene violations, and passed once
-the code was remediated. Future work includes artifact signing and SLSA-style
-provenance~\cite{slsa} (e.g., Sigstore/cosign~\cite{sigstore}), signature
-verification of model artifacts before load, dynamic analysis of the running
-service, and extending the policy set to express organization-wide risk budgets
-across many repositories.
+This project implemented and evaluated a secure CI/CD pipeline for a cyber-physical
+ML workload. Eight security controls were integrated into a single GitHub Actions
+workflow, and a policy-as-code gate turned their output into an enforced release
+decision. Against a workload seeded with eight classes of realistic weakness, the
+pipeline detected every planted defect, blocked the build on high-severity
+findings and container-hygiene violations, and passed after the code was fixed.
+Future work includes artifact signing and SLSA-style provenance~\cite{slsa} (for
+example Sigstore and cosign~\cite{sigstore}), signature checks on model artifacts
+before load, dynamic analysis of the running service, and a policy set that states
+organization-wide risk budgets across many repositories.
 
 \begin{thebibliography}{00}
 \bibitem{kim2016} G. Kim, J. Humble, P. Debois, and J. Willis, \emph{The DevOps Handbook}. IT Revolution Press, 2016.
@@ -446,7 +441,7 @@ across many repositories.
 \bibitem{mayoral2022} V. Mayoral-Vilches, ``Robot cybersecurity, a review,'' \emph{arXiv:2203.02041}, 2022.
 \bibitem{liu2008} F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. IEEE ICDM}, 2008, pp. 413--422.
 \bibitem{spdx} ISO/IEC 5962:2021, ``SPDX Specification V2.2.1,'' 2021.
-\bibitem{trivy} ``Trivy: comprehensive security scanner,'' Aqua Security. [Online]. Available: \url{https://trivy.dev}
+\bibitem{trivy} ``Trivy: security scanner for containers and other artifacts,'' Aqua Security. [Online]. Available: \url{https://trivy.dev}
 \bibitem{slsa} OpenSSF, ``Supply-chain Levels for Software Artifacts (SLSA),'' [Online]. Available: \url{https://slsa.dev}
 \bibitem{sigstore} Z. Newman, J. S. Meyers, and S. Torres-Arias, ``Sigstore: software signing for everybody,'' in \emph{Proc. ACM CCS}, 2022.
 \end{thebibliography}
