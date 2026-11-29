@@ -16,3 +16,6 @@ reports/*.spdx.json
 *.out
 *.toc
 *.synctex.gz
+*.nav
+*.snm
+*.vrb
