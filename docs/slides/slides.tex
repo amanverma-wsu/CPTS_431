@@ -1,0 +1,332 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% ---- clean, modern look without external theme packages ----------------
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\renewcommand{\familydefault}{\sfdefault}
+
+\definecolor{crimson}{HTML}{B5443A}
+\definecolor{steel}{HTML}{34506B}
+\definecolor{ink}{HTML}{222222}
+\definecolor{amber}{HTML}{D9913B}
+\definecolor{panel}{HTML}{EEF2F6}
+\definecolor{green}{HTML}{4F9D69}
+
+\setbeamercolor{frametitle}{fg=white,bg=steel}
+\setbeamercolor{title}{fg=steel}
+\setbeamercolor{structure}{fg=steel}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{itemize item}{fg=crimson}
+\setbeamercolor{itemize subitem}{fg=amber}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\small\raise0.5pt\hbox{\textbullet}}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.1ex,leftskip=0.3cm,rightskip=0.3cm]{frametitle}%
+    \strut\insertframetitle\strut
+  \end{beamercolorbox}%
+}
+\setbeamertemplate{footline}{%
+  \hbox{\begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1ex,leftskip=0.3cm,rightskip=0.3cm]{}%
+    \tiny\color{steel} Secure CI/CD for CPS/ML Systems \hfill Aman Verma \;\textbar\; CPTS 431 \hfill \insertframenumber/\inserttotalframenumber
+  \end{beamercolorbox}}%
+}
+\graphicspath{{../report/figs/}}
+
+\newcommand{\tool}[1]{\textbf{#1}}
+
+\title{Enforcing Security in CI/CD for Cyber-Physical ML Systems}
+\subtitle{A DevSecOps Pipeline for Robotic Telemetry Anomaly Detection}
+\author{Aman Verma}
+\institute{School of EECS, Washington State University}
+\date{CPTS 431 --- Security Analytics and DevSecOps}
+
+\begin{document}
+
+% 1 -----------------------------------------------------------------------
+{\setbeamertemplate{footline}{}
+\begin{frame}[plain]
+  \vfill
+  \begin{center}
+    {\Large\color{steel}\textbf{Enforcing Security in CI/CD for\\ Cyber-Physical ML Systems}}\\[0.5em]
+    {\normalsize A DevSecOps Pipeline for Robotic Telemetry Anomaly Detection}\\[1.6em]
+    {\large Aman Verma}\\[0.3em]
+    {\small School of EECS, Washington State University}\\[0.2em]
+    {\small aman.verma@wsu.edu}\\[1.4em]
+    {\footnotesize\color{steel} CPTS 431 --- Security Analytics and DevSecOps \;\textbar\; Project 3}
+  \end{center}
+  \vfill
+\end{frame}}
+
+% 2 -----------------------------------------------------------------------
+\begin{frame}{Background \& Motivation}
+  \begin{itemize}
+    \item Robots, drones, and other \textbf{cyber-physical systems (CPS)} increasingly embed \textbf{machine-learning} components.
+    \item Software reaches these platforms through automated \textbf{CI/CD} pipelines --- the same automation can be the fastest path for an \emph{insecure} change to reach a fielded system.
+    \item For CPS, a vulnerable build has \textbf{safety} consequences, not only data confidentiality.
+    \item ML adds its own attack surface: serialized \textbf{model artifacts} and loosely-parsed \textbf{configuration} files.
+  \end{itemize}
+  \vfill
+  \begin{center}
+  \colorbox{panel}{\parbox{0.9\textwidth}{\centering \textbf{DevSecOps:} ``shift security left'' --- make security an automated, enforced property of \emph{every} build.}}
+  \end{center}
+\end{frame}
+
+% 3 -----------------------------------------------------------------------
+\begin{frame}{Project Objectives}
+  Design, implement, and evaluate a \textbf{secure CI/CD pipeline} for a representative CPS/ML workload.
+  \begin{enumerate}
+    \item Build a realistic CPS/ML application and instrument it with \textbf{planted, realistic vulnerabilities}.
+    \item Chain \textbf{eight security controls} into one GitHub Actions pipeline.
+    \item Enforce a \textbf{policy-as-code gate} that blocks the build on high-severity findings.
+    \item Show the full loop: \textbf{detect $\rightarrow$ block $\rightarrow$ fix $\rightarrow$ verify}.
+  \end{enumerate}
+  \vfill
+  {\footnotesize Aligns with course weeks 9--12 (DevSecOps, secure SDLC, CI/CD security, supply chain) and weeks 6, 14 (anomaly detection, CPS/robotics).}
+\end{frame}
+
+% 4 -----------------------------------------------------------------------
+\begin{frame}{Key Concepts}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Shift-left testing}\\
+      {\footnotesize Catch defects at commit time (SAST, secret scanning) --- cheap, fast feedback.}\\[0.8em]
+      \textbf{Software Composition Analysis}\\
+      {\footnotesize Most code is third-party; scan dependencies for known CVEs.}\\[0.8em]
+      \textbf{SBOM}\\
+      {\footnotesize A ``bill of materials'' inventories every component (SPDX / CycloneDX).}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Supply-chain security}\\
+      {\footnotesize SolarWinds, \texttt{xz-utils} (CVE-2024-3094): attackers target the pipeline and dependency graph.}\\[0.8em]
+      \textbf{Policy-as-code}\\
+      {\footnotesize Security rules as versioned, machine-evaluable code (OPA/Rego + Conftest) --- an automated, auditable gate.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 5 -----------------------------------------------------------------------
+\begin{frame}{The Workload: RoboSentinel}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      A telemetry \textbf{anomaly detector} for robot / UAV platforms.
+      \begin{itemize}
+        \item Inputs: motor current, battery voltage, IMU acceleration, rotor RPM, CPU temperature.
+        \item Model: \textbf{isolation forest} (unsupervised) --- suits high-rate telemetry with few labelled faults.
+        \item A critical anomaly can trigger a \textbf{safe-stop} actuator command.
+      \end{itemize}
+      {\footnotesize Structured like a real service: ingestion, model, engine, controller, CLI --- small enough to scan fast.}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{center}
+        \includegraphics[width=\linewidth]{scores.png}\\
+        {\tiny Detector cleanly separates nominal vs.\ faulty telemetry.}
+      \end{center}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 6 -----------------------------------------------------------------------
+\begin{frame}{Threat Model \& Planted Weaknesses}
+  Attacker can influence \textbf{(i)} source code, \textbf{(ii)} the dependency graph / model artifacts, or \textbf{(iii)} the container image. Eight planted weaknesses exercise the pipeline:
+  \vspace{0.3em}
+  {\footnotesize
+  \begin{tabular}{@{}llc@{}}
+    \toprule
+    \textbf{Weakness} & \textbf{CWE} & \textbf{Severity} \\
+    \midrule
+    Hardcoded cloud key / API secret & 798 & High / Low \\
+    OS command injection (\texttt{shell=True}) & 78 & \textcolor{crimson}{\textbf{High}} \\
+    Insecure model deserialization (pickle) & 502 & Medium \\
+    Unsafe YAML load & 502/20 & Medium \\
+    Weak hash (MD5) for integrity & 327 & \textcolor{crimson}{\textbf{High}} \\
+    Known-vulnerable dependencies & 1104/937 & varies \\
+    EOL base image; runs as root & 1104/250 & High \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{0.4em}
+  \\{\footnotesize Chosen from real CPS/ML mistakes: pickled models, ROS-style YAML configs, actuator command paths, long-lived unpatched stacks.}
+\end{frame}
+
+% 7 -----------------------------------------------------------------------
+\begin{frame}{Pipeline Architecture}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \begin{center}
+        \includegraphics[height=0.78\textheight]{pipeline.png}
+      \end{center}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \begin{itemize}
+        \item One GitHub Actions workflow, triggered on every push / PR.
+        \item Scanners run and \textbf{publish report artifacts}.
+        \item Each tool runs in \emph{report-and-continue} mode --- no early failure hides later findings.
+        \item The \textbf{policy-as-code gate} is the single, auditable enforcement point.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 8 -----------------------------------------------------------------------
+\begin{frame}{Stages: SAST \& Secret Scanning}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{SAST} --- \tool{Bandit} + \tool{Semgrep}
+      \begin{itemize}
+        \item Analyze source without running it.
+        \item Found: \texttt{shell=True} injection, insecure pickle, unsafe \texttt{yaml.load}, weak MD5.
+        \item 9 findings: \textbf{2 high}, 2 medium, 5 low.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Secrets} --- \tool{Gitleaks}
+      \begin{itemize}
+        \item Scans tree + history for credentials.
+        \item Found: AWS-style token + generic API secret.
+      \end{itemize}
+      \vspace{0.3em}
+      \colorbox{panel}{\parbox{\linewidth}{\footnotesize \textbf{Pitfall learned:} the first secret used AWS's \emph{documentation} example key --- Gitleaks allowlists it, so it reported \emph{nothing}. Tools must be validated against known positives.}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 9 -----------------------------------------------------------------------
+\begin{frame}{Stages: Dependencies, SBOM \& Supply Chain}
+  \begin{itemize}
+    \item \tool{pip-audit} (SCA) + \tool{Syft} (SBOM) + \tool{Grype} (supply-chain scan).
+    \item The outdated direct pins \emph{pull in} transitively-vulnerable packages that never appear in \texttt{requirements.txt}.
+  \end{itemize}
+  \vspace{0.2em}
+  {\footnotesize
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    \textbf{Package} & \textbf{Pinned} & \textbf{Note} \\
+    \midrule
+    PyYAML & 5.3.1 & arbitrary code execution via full load \\
+    requests & 2.19.1 & superseded by 2.32.x \\
+    Pillow & 8.1.0 & dozens of image-parsing advisories \\
+    urllib3 & 1.23 & \textcolor{crimson}{transitive} via requests \\
+    idna & 2.7 & \textcolor{crimson}{transitive} via requests \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{0.4em}
+  \\ \textbf{Lesson:} auditing only the names you wrote down is not enough --- most risk lives deeper in the graph.
+\end{frame}
+
+% 10 ----------------------------------------------------------------------
+\begin{frame}[fragile]{Stages: Container Scan \& Policy-as-Code Gate}
+  \begin{itemize}
+    \item \tool{Trivy} scans the built image --- flags the end-of-life Debian ``buster'' base.
+    \item \tool{Conftest}/OPA evaluates two Rego policies and makes the release decision.
+  \end{itemize}
+  \vspace{0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Dockerfile hygiene}
+      {\scriptsize
+      \begin{itemize}
+        \item no EOL / floating base images
+        \item require a non-root \texttt{USER}
+      \end{itemize}}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Severity budget}
+      {\scriptsize
+      \begin{itemize}
+        \item aggregate all findings to one bundle
+        \item zero tolerance for \textsc{high}/\textsc{critical}
+      \end{itemize}}
+    \end{column}
+  \end{columns}
+  \vspace{0.3em}
+  {\footnotesize A small, dependency-free script normalizes heterogeneous scanner output (Bandit, pip-audit JSON) into one findings document the policy evaluates.}
+\end{frame}
+
+% 11 ----------------------------------------------------------------------
+\begin{frame}{Results: The Detector Works}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}
+        \item Trained on nominal flight data; evaluated on held-out nominal + compound-fault streams.
+        \item Unit tests assert \textbf{$<$15\%} false positives on nominal and \textbf{$>$80\%} detection on faults --- both met.
+        \item Confirms a \emph{functioning} workload, not a stub.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{center}\includegraphics[width=\linewidth]{scores.png}\end{center}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 12 ----------------------------------------------------------------------
+\begin{frame}{Results: Security Findings}
+  \begin{columns}[c]
+    \begin{column}{0.48\textwidth}
+      \begin{center}\includegraphics[width=\linewidth]{findings.png}\end{center}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      The pipeline reproduces \textbf{every} planted weakness:
+      \begin{itemize}
+        \item SAST: 9 findings (2 high).
+        \item Secrets: 2 credentials.
+        \item SBOM + SCA: outdated + transitive CVEs.
+        \item Container: EOL base image.
+      \end{itemize}
+      {\footnotesize All scanners ran \textbf{green} on GitHub's runners; evidence captured in the repo.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% 13 ----------------------------------------------------------------------
+\begin{frame}[fragile]{Results: The Gate Blocks the Build}
+  The policy-as-code gate converts findings into a \textbf{release decision}:
+  \vspace{0.3em}
+  {\scriptsize
+  \begin{block}{Dockerfile hygiene}
+  \color{crimson}\texttt{FAIL - disallowed/EOL base image: "python:3.9-slim-buster"}\\
+  \color{crimson}\texttt{FAIL - image must declare a non-root USER}
+  \end{block}
+  \begin{block}{Severity budget (aggregated findings)}
+  \color{amber}\texttt{WARN - 9 total security findings aggregated}\\
+  \color{crimson}\texttt{FAIL - HIGH blocks release: [bandit] B602 (subprocess shell=True)}\\
+  \color{crimson}\texttt{FAIL - HIGH blocks release: [bandit] B324 (weak MD5 hash)}
+  \end{block}}
+  \vspace{0.2em}
+  \begin{center}
+  \colorbox{panel}{\parbox{0.92\textwidth}{\centering On the vulnerable code the merge is \textbf{\color{crimson}blocked}. After remediation (argument-vector subprocess, \texttt{safe\_load}, SHA-256, secrets externalized, upgraded deps, hardened image) the gate \textbf{\color{green}passes}.}}
+  \end{center}
+\end{frame}
+
+% 14 ----------------------------------------------------------------------
+\begin{frame}{Challenges \& Limitations}
+  \textbf{Challenges}
+  \begin{itemize}
+    \item \textbf{Where to enforce:} one central policy gate keeps evidence complete and the risk policy explicit --- at the cost of an aggregation step.
+    \item \textbf{False positives \& trust:} tools flag both the unsafe \emph{and} the hardened call; real use needs tuned baselines.
+    \item \textbf{Environment:} Grype/Trivy/Semgrep need network for their databases --- those stages belong on CI runners, not only laptops.
+  \end{itemize}
+  \textbf{Limitations}
+  \begin{itemize}
+    \item Synthetic telemetry; planted (not discovered) vulnerabilities; simulated fleet.
+    \item Evaluates the \emph{DevSecOps workflow}, not detector accuracy.
+    \item Stops at detection + gating --- no artifact signing yet.
+  \end{itemize}
+\end{frame}
+
+% 15 ----------------------------------------------------------------------
+\begin{frame}{Conclusions \& Lessons Learned}
+  \begin{itemize}
+    \item Integrated \textbf{eight security controls} into one CI/CD pipeline and enforced a \textbf{policy-as-code} release decision.
+    \item Against eight classes of planted weakness: \textbf{detected all}, \textbf{blocked} the build on high-severity + container-hygiene issues, \textbf{passed} after remediation.
+    \item \textbf{Lessons:} most dependency risk is \emph{transitive}; security tools must be validated against known positives; DB/toolchain-bound stages belong in CI.
+  \end{itemize}
+  \vspace{0.3em}
+  \textbf{Future work:} artifact signing \& SLSA provenance (Sigstore/cosign); verify model-artifact signatures before load; dynamic analysis; organization-wide policy budgets.
+  \vfill
+  \begin{center}{\color{steel}\textbf{Thank you}\; --- \;questions?}\end{center}
+\end{frame}
+
+\end{document}
