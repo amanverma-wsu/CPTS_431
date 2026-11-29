@@ -1,0 +1,30 @@
+# Container image scan (Trivy) -- real output from CI
+
+Source: GitHub Actions run #4, job "Container image scan (Trivy)".
+The image is built from the intentionally end-of-life base (python:3.9-slim-buster)
+and scanned with the official Trivy image over the Docker socket.
+
+Trivy scans two independent surfaces of the image:
+
+1) Vulnerable packages (OS layer + bundled Python libraries). Because the base
+   image is end-of-life and the pinned dependencies are outdated, Trivy reports
+   library advisories such as (urllib3 bundled in the image):
+       CVE-2025-66471  urllib3  improper handling of highly compressed data
+       CVE-2026-21441  urllib3  decompression-bomb safeguard bypass on redirects
+       CVE-2026-44431  urllib3  info disclosure via cross-origin redirects
+       CVE-2026-97689  urllib3  DoS via unbounded memory in chunk parser
+       CVE-2026-24049  wheel    privilege escalation / code execution
+
+2) Secrets baked into image layers. Trivy's secret scanner independently
+   caught the hardcoded cloud key that was COPYed into the image:
+
+       /app/src/robosentinel/config.py (secrets)
+       Total: 1 (HIGH: 0, CRITICAL: 1)
+       CRITICAL: AWS (aws-access-key-id)
+         /app/src/robosentinel/config.py:20 (added by 'COPY src/ ./src/')
+         20  FLEET_API_KEY = "********************"
+
+Key observation:
+  The same hardcoded credential is now caught at THREE independent layers --
+  Gitleaks (source), Bandit (source), and Trivy (built image). Defense in depth:
+  a secret that slips past one control is still caught by another before release.
