@@ -1,0 +1,10 @@
+# Example mission / flight-plan descriptor consumed by the ground station.
+mission_id: "survey-2041"
+vehicle: "quad-07"
+geofence_radius_m: 250
+waypoints:
+  - { lat: 46.7310, lon: -117.1796, alt_m: 40 }
+  - { lat: 46.7325, lon: -117.1750, alt_m: 55 }
+  - { lat: 46.7290, lon: -117.1720, alt_m: 45 }
+safe_stop_on_anomaly: true
+return_to_home_voltage: 19.5
