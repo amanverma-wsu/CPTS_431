@@ -260,6 +260,15 @@ it with a realistic but non-functional credential produced the expected
 detections. The lesson is that a security tool must be checked against
 known-positive inputs before it is trusted as a gate.
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/findings.png}
+\caption{SAST findings by severity, produced by Bandit on the
+planted-vulnerability code. The two high-severity findings are enough to trip the
+policy gate.}
+\label{fig:findings}
+\end{figure}
+
 \subsection{Dependency and supply-chain findings}
 The SBOM stage inventories the declared production dependencies, and the SCA stage
 (\tool{pip-audit}) matches both the direct pins and their transitive closure
