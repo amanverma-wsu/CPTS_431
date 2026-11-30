@@ -48,9 +48,9 @@ scanning, container image scanning, and a policy-as-code merge gate. To exercise
 the controls, the application embeds eight classes of realistic vulnerabilities
 drawn from common CPS/ML mistakes, including insecure model deserialization and
 unsafe configuration parsing. The implemented pipeline detects every planted
-weakness. Through an Open Policy Agent (OPA)/Conftest gate it fails the build
-whenever a high-severity finding or a container hygiene violation is present, and
-the same pipeline passes after the code is fixed. We report the findings produced
+weakness. Through an Open Policy Agent (OPA)/Conftest gate, it blocks builds with
+high or critical findings from Bandit or pip-audit, or with Dockerfile policy
+violations, and the same pipeline passes after the code is fixed. We report the findings produced
 by each stage, discuss the trade-offs of enforcing security early in the
 pipeline, and describe limitations and next steps such as artifact signing and
 runtime attestation.
@@ -347,9 +347,11 @@ FAIL - HIGH finding blocks release:
 Applying the fixes in Table~\ref{tab:fixes} (argument-vector subprocess calls,
 \texttt{yaml.safe\_load}, SHA-256, secrets moved to the environment, upgraded
 dependencies, and a current base image with a non-root user) removes the
-high-severity findings and the Dockerfile violations, and the gate passes. The
-pipeline thus shows the full loop with no human step: detect, block, fix, and
-verify.
+high-severity findings and the Dockerfile violations, which are the exact
+conditions the gate blocks on. With those cleared, neither policy has anything
+left to reject, so the gate passes on the remediated code. The developer applies
+the fixes; the pipeline detects the problems, blocks the insecure build, and
+re-checks on the next push.
 
 \begin{table}[t]
 \caption{Representative remediations}
