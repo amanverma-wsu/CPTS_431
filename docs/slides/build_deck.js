@@ -264,8 +264,8 @@ bullets(s, [
 card(s, 6.87, 2.95, 5.86, 3.0, PANEL, "sevgate");
 s.addText([{ text: "Severity budget", options: { bold: true, color: STEEL, fontSize: 16, breakLine: true, paraSpaceAfter: 8 } }], { x: 7.17, y: 3.15, w: 5.3, h: 0.5, isTextBox: true, margin: 0, fontFace: BODY });
 bullets(s, [
-  { t: "aggregate all findings into one bundle" },
-  { t: "no high or critical findings allowed" },
+  { t: "aggregate Bandit and pip-audit findings into one bundle" },
+  { t: "block on any high or critical finding" },
 ], { x: 7.22, y: 3.75, w: 5.2, h: 2.0, fontSize: 14 });
 s.addText("A small, dependency-free script normalizes scanner output (Bandit and pip-audit JSON) into one findings document that the policy evaluates.", { x: 0.6, y: 6.15, w: 12.1, h: 0.6, fontFace: BODY, fontSize: 13, italic: true, color: MUTED, isTextBox: true, margin: 0 });
 s.addNotes("The gate has two policies: Dockerfile hygiene and an aggregated severity budget.");
